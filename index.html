@@ -21,6 +21,11 @@
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
         }
+        /* Ensure modal content is scrollable on small screens */
+        .modal-content {
+            max-height: 90vh;
+            overflow-y: auto;
+        }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
@@ -114,7 +119,7 @@
                         <!-- Recorded By Field -->
                         <div class="bg-blue-50 p-4 rounded-md border border-blue-100 mb-4">
                             <label class="block text-sm font-bold text-blue-800">Recorded By (Your Name/ID)</label>
-                            <input type="text" id="input-recorded-by" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="e.g. Dispatcher or Tech Name" required>
+                            <input type="text" id="input-recorded-by" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" required>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -187,7 +192,7 @@
                                     <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Asset</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Call / Facility</th>
                                     <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Checkout</th>
-                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Return</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Return Details</th>
                                 </tr>
                             </thead>
                             <tbody id="audit-table-body" class="bg-white divide-y divide-gray-200">
@@ -203,8 +208,8 @@
 
     <!-- RETURN MODAL (Overlay) -->
     <div id="return-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-lg shadow-2xl w-full max-w-lg fade-in">
-            <div class="bg-blue-800 text-white px-6 py-4 rounded-t-lg flex justify-between items-center">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-lg modal-content fade-in">
+            <div class="bg-blue-800 text-white px-6 py-4 flex justify-between items-center sticky top-0 z-10">
                 <h3 class="font-bold text-lg">Return Asset</h3>
                 <button onclick="closeReturnModal()" class="hover:text-red-300"><i data-lucide="x"></i></button>
             </div>
@@ -216,21 +221,35 @@
                     <p><strong>Checkout Date:</strong> <span id="modal-checkout-date"></span></p>
                 </div>
 
-                <!-- Returner Name Field -->
+                <!-- Names -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Returning Crew Member (Name)</label>
+                        <input type="text" id="return-crew" class="mt-1 block w-full rounded border-gray-300 border p-2 shadow-sm outline-none focus:ring-1 focus:ring-blue-500" placeholder="e.g. Paramedic Smith" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Authorized Receiving Agent (Name)</label>
+                        <input type="text" id="return-recorded-by" class="mt-1 block w-full rounded border-gray-300 border p-2 shadow-sm outline-none focus:ring-1 focus:ring-blue-500" placeholder="e.g. Nurse Jones / Agent" required>
+                    </div>
+                </div>
+
+                <!-- Signatures -->
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Returned By (Name)</label>
-                    <input type="text" id="return-recorded-by" class="mt-1 block w-full rounded border-gray-300 border p-2 shadow-sm outline-none focus:ring-1 focus:ring-blue-500" placeholder="e.g. Receiving Nurse / Crew" required>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Signature: Returning Crew</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded bg-white relative">
+                        <canvas id="sig-crew" class="w-full h-32 block"></canvas>
+                        <div class="absolute bottom-1 right-2 text-xs text-gray-400 pointer-events-none">Sign Here (Crew)</div>
+                    </div>
+                    <button type="button" onclick="clearCanvas('sig-crew')" class="text-xs text-red-600 hover:text-red-800 mt-1">Clear</button>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Signature Required</label>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Signature: Authorized Receiving Agent</label>
                     <div class="border-2 border-dashed border-gray-300 rounded bg-white relative">
-                        <canvas id="signature-pad" class="w-full h-48 block"></canvas>
-                        <div class="absolute bottom-2 right-2 text-xs text-gray-400 pointer-events-none">Sign Above</div>
+                        <canvas id="sig-receiver" class="w-full h-32 block"></canvas>
+                        <div class="absolute bottom-1 right-2 text-xs text-gray-400 pointer-events-none">Sign Here (Agent)</div>
                     </div>
-                    <div class="flex justify-between mt-2">
-                        <button type="button" onclick="clearSignature()" class="text-sm text-red-600 hover:text-red-800 underline">Clear Signature</button>
-                    </div>
+                    <button type="button" onclick="clearCanvas('sig-receiver')" class="text-xs text-red-600 hover:text-red-800 mt-1">Clear</button>
                 </div>
 
                 <div class="pt-2 flex gap-3">
@@ -243,14 +262,10 @@
 
     <!-- FIREBASE SDK -->
     <script type="module">
-        // Import via CDN for standalone HTML usage (no bundler required)
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
         import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-analytics.js";
         import { getFirestore, collection, addDoc, updateDoc, doc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
-        // ==========================================
-        // YOUR SPECIFIC FIREBASE CONFIG
-        // ==========================================
         const firebaseConfig = {
             apiKey: "AIzaSyCgreHiAJfUAk26vYcpsAtnirDTX1pLN6g",
             authDomain: "fpasset-c6a95.firebaseapp.com",
@@ -264,25 +279,17 @@
         // --- FIREBASE INIT ---
         let db;
         try {
-            // Initialize App
             const app = initializeApp(firebaseConfig);
-            
-            // Initialize Analytics
             const analytics = getAnalytics(app);
-
-            // Initialize Firestore Database
             db = getFirestore(app);
-            
-            // Start listening for data
             initRealtimeListener();
-
         } catch(e) {
             console.error("Firebase Init Error", e);
             document.getElementById('connection-status').innerHTML = '<span class="text-red-400 font-bold">Init Error</span>';
         }
 
         // --- STATE & DATA ---
-        let localAssets = []; // Local mirror of DB data
+        let localAssets = []; 
 
         function initRealtimeListener() {
             const q = query(collection(db, "ems_assets"), orderBy("checkoutTime", "desc"));
@@ -299,18 +306,11 @@
                 document.getElementById('connection-status').innerHTML = '<div class="w-2 h-2 bg-green-400 rounded-full"></div> Live';
             }, (error) => {
                 console.error("Data fetch error:", error);
-                
-                let errorMsg = "Offline";
-                if(error.code === 'permission-denied') {
-                    errorMsg = "Perms Denied (Check Rules)";
-                    alert("DATABASE RULES ERROR:\n\nYou are connected to Firebase, but permission was denied. \n\nFIX: Go to Firebase Console > Firestore Database > Rules and ensure they are set to allow read/write (Test Mode).");
-                }
-                
-                document.getElementById('connection-status').innerHTML = `<span class="text-red-400 font-bold text-xs">${errorMsg}</span>`;
+                document.getElementById('connection-status').innerHTML = `<span class="text-red-400 font-bold text-xs">Offline</span>`;
             });
         }
 
-        // --- EXPOSE FUNCTIONS TO WINDOW ---
+        // --- EXPOSE FUNCTIONS ---
         window.nav = function(viewName) {
             document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
             const target = document.getElementById(`view-${viewName}`);
@@ -418,7 +418,6 @@
                 const callNum = document.getElementById('input-call').value;
                 const crew = document.getElementById('input-crew').value;
 
-                // Add to Firestore loop
                 const promises = serials.map(serial => {
                     return addDoc(collection(db, "ems_assets"), {
                         callNumber: callNum,
@@ -430,8 +429,10 @@
                         checkoutUser: checkoutUser,
                         status: 'active',
                         returnTime: null,
-                        returnSignature: null,
-                        returnUser: null
+                        returnSignature: null, // Legacy/Receiver
+                        crewReturnSignature: null, // New
+                        returnUser: null,
+                        returnCrew: null
                     });
                 });
 
@@ -451,46 +452,90 @@
             }
         });
 
-        // --- RETURN & SIGNATURE ---
-        const canvas = document.getElementById('signature-pad');
-        const ctx = canvas.getContext('2d');
+        // --- SIGNATURE LOGIC (GENERIC) ---
         let isDrawing = false;
+        let activeCanvas = null;
+        let activeCtx = null;
+
+        function initCanvas(canvasId) {
+            const canvas = document.getElementById(canvasId);
+            const ctx = canvas.getContext('2d');
+            
+            // Resize logic
+            const resize = () => {
+                const rect = canvas.getBoundingClientRect();
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+                ctx.lineWidth = 2;
+                ctx.lineCap = 'round';
+                ctx.strokeStyle = '#000';
+            };
+            // Initial resize
+            setTimeout(resize, 100);
+
+            // Drawing handlers
+            const start = (e) => {
+                isDrawing = true;
+                activeCanvas = canvas;
+                activeCtx = ctx;
+                const pos = getPos(e, canvas);
+                ctx.moveTo(pos.x, pos.y);
+                ctx.beginPath();
+            };
+            
+            const move = (e) => {
+                if(isDrawing && activeCanvas === canvas) {
+                    e.preventDefault();
+                    const pos = getPos(e, canvas);
+                    ctx.lineTo(pos.x, pos.y);
+                    ctx.stroke();
+                }
+            };
+
+            const end = () => { isDrawing = false; activeCtx.beginPath(); };
+
+            // Listeners
+            canvas.addEventListener('mousedown', start);
+            canvas.addEventListener('mousemove', move);
+            canvas.addEventListener('mouseup', end);
+            canvas.addEventListener('mouseout', end);
+            
+            canvas.addEventListener('touchstart', start);
+            canvas.addEventListener('touchmove', move);
+            canvas.addEventListener('touchend', end);
+        }
+
+        function getPos(e, canvas) {
+            const rect = canvas.getBoundingClientRect();
+            let clientX = e.clientX;
+            let clientY = e.clientY;
+            
+            if(e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            }
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        window.clearCanvas = function(id) {
+            const cvs = document.getElementById(id);
+            const cx = cvs.getContext('2d');
+            cx.clearRect(0, 0, cvs.width, cvs.height);
+        }
+
+        function isCanvasBlank(id) {
+            const cvs = document.getElementById(id);
+            const blank = document.createElement('canvas');
+            blank.width = cvs.width; 
+            blank.height = cvs.height;
+            return cvs.toDataURL() === blank.toDataURL();
+        }
+
+        // --- RETURN MODAL ---
         let currentReturnId = null;
-
-        function resizeCanvas() {
-            const rect = canvas.getBoundingClientRect();
-            canvas.width = rect.width;
-            canvas.height = rect.height;
-            ctx.lineWidth = 2;
-            ctx.lineCap = 'round';
-            ctx.strokeStyle = '#000';
-        }
-        window.addEventListener('resize', resizeCanvas);
-        resizeCanvas();
-
-        const startDraw = (x, y) => { isDrawing = true; ctx.moveTo(x, y); ctx.beginPath(); };
-        const draw = (x, y) => { if(isDrawing) { ctx.lineTo(x, y); ctx.stroke(); }};
-        const endDraw = () => { isDrawing = false; ctx.beginPath(); };
-
-        canvas.addEventListener('mousedown', (e) => startDraw(e.offsetX, e.offsetY));
-        canvas.addEventListener('mousemove', (e) => draw(e.offsetX, e.offsetY));
-        canvas.addEventListener('mouseup', endDraw);
-        
-        canvas.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            const rect = canvas.getBoundingClientRect();
-            startDraw(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top);
-        });
-        canvas.addEventListener('touchmove', (e) => {
-            e.preventDefault();
-            const rect = canvas.getBoundingClientRect();
-            draw(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top);
-        });
-        canvas.addEventListener('touchend', (e) => { e.preventDefault(); endDraw(); });
-
-        window.clearSignature = function() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-        }
 
         window.openReturnModal = function(id) {
             const asset = localAssets.find(a => a.id === id);
@@ -502,9 +547,16 @@
             document.getElementById('modal-checkout-date').textContent = new Date(asset.checkoutTime).toLocaleString();
             
             document.getElementById('return-recorded-by').value = '';
-            window.clearSignature();
+            document.getElementById('return-crew').value = '';
+            
+            window.clearCanvas('sig-crew');
+            window.clearCanvas('sig-receiver');
+            
             document.getElementById('return-modal').classList.remove('hidden');
-            setTimeout(resizeCanvas, 100);
+            
+            // Re-init canvases to handle dimension changes in modal
+            initCanvas('sig-crew');
+            initCanvas('sig-receiver');
         }
 
         window.closeReturnModal = function() {
@@ -515,12 +567,13 @@
         window.processReturn = async function() {
             const btn = document.getElementById('btn-submit-return');
             const returnName = document.getElementById('return-recorded-by').value;
+            const returnCrew = document.getElementById('return-crew').value;
             
-            if (!returnName.trim()) { alert("Please enter who is returning this item."); return; }
+            if (!returnCrew.trim()) { alert("Please enter the crew member returning the asset."); return; }
+            if (!returnName.trim()) { alert("Please enter who is recording this return."); return; }
             
-            const blank = document.createElement('canvas');
-            blank.width = canvas.width; blank.height = canvas.height;
-            if (canvas.toDataURL() === blank.toDataURL()) { alert("Signature required."); return; }
+            if (isCanvasBlank('sig-crew')) { alert("Crew signature required."); return; }
+            if (isCanvasBlank('sig-receiver')) { alert("Receiver signature required."); return; }
 
             btn.disabled = true;
             btn.textContent = "Saving...";
@@ -531,7 +584,9 @@
                     status: 'returned',
                     returnTime: new Date().toISOString(),
                     returnUser: returnName,
-                    returnSignature: canvas.toDataURL()
+                    returnCrew: returnCrew,
+                    returnSignature: document.getElementById('sig-receiver').toDataURL(), // Receiver
+                    crewReturnSignature: document.getElementById('sig-crew').toDataURL()   // Crew
                 });
                 
                 window.closeReturnModal();
@@ -544,7 +599,7 @@
             }
         }
 
-        // --- AUDIT LOG ---
+        // --- AUDIT LOG & REPORT ---
         window.renderAuditTable = function() {
             const term = (document.getElementById('audit-search').value || '').toLowerCase();
             const tbody = document.getElementById('audit-table-body');
@@ -560,6 +615,17 @@
                 const tr = document.createElement('tr');
                 const isReturned = asset.status === 'returned';
                 
+                let returnInfo = '-';
+                let actionBtn = '';
+                
+                if(isReturned) {
+                    returnInfo = `${new Date(asset.returnTime).toLocaleDateString()}<br>`;
+                    // Updated label in table view as well
+                    returnInfo += `<span class="text-xs text-gray-500">Agent: ${asset.returnUser || 'Unknown'}</span>`;
+                    
+                    actionBtn = `<button onclick="generateReport('${asset.id}')" class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded hover:bg-blue-200 flex items-center gap-1"><i data-lucide="file-text" class="w-3 h-3"></i> Report</button>`;
+                }
+
                 tr.innerHTML = `
                     <td class="px-6 py-4 whitespace-nowrap">
                         <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${isReturned ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
@@ -576,24 +642,116 @@
                     </td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                         ${new Date(asset.checkoutTime).toLocaleDateString()}<br>
-                        <span class="text-xs">Logged by: ${asset.checkoutUser || 'Unknown'}</span>
+                        <span class="text-xs">By: ${asset.checkoutUser || 'Unknown'}</span>
                     </td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        ${isReturned ? new Date(asset.returnTime).toLocaleDateString() : '-'}
-                        ${isReturned ? '<br><span class="text-xs block">Ret: '+ (asset.returnUser || 'Unknown') +'</span>' : ''}
-                        ${isReturned ? '<span class="text-xs text-blue-600 cursor-pointer hover:underline" onclick="viewSig(\''+asset.id+'\')">View Sig</span>' : ''}
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 flex flex-col gap-2">
+                        <div>${returnInfo}</div>
+                        ${actionBtn}
                     </td>
                 `;
                 tbody.appendChild(tr);
             });
+            lucide.createIcons();
         }
 
-        window.viewSig = function(id) {
+        window.generateReport = function(id) {
             const asset = localAssets.find(a => a.id === id);
-            if(asset && asset.returnSignature) {
-                const win = window.open("");
-                win.document.write(`<div style="text-align:center; padding:20px;"><h3>Signature for ${asset.serial}</h3><img src="${asset.returnSignature}" style="border:1px solid #ccc; max-width:100%;"/></div>`);
-            }
+            if(!asset) return;
+
+            const printWindow = window.open('', '_blank');
+            const checkoutDate = new Date(asset.checkoutTime).toLocaleString();
+            const returnDate = asset.returnTime ? new Date(asset.returnTime).toLocaleString() : 'N/A';
+            
+            // Handle legacy data where we might only have one signature
+            const receiverSig = asset.returnSignature ? `<img src="${asset.returnSignature}" class="sig-img" />` : 'Not Recorded';
+            const crewSig = asset.crewReturnSignature ? `<img src="${asset.crewReturnSignature}" class="sig-img" />` : 'Not Recorded';
+
+            const html = `
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>Chain of Custody - ${asset.serial}</title>
+                    <style>
+                        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; padding: 40px; color: #333; }
+                        .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 30px; }
+                        .header h1 { margin: 0; font-size: 24px; text-transform: uppercase; letter-spacing: 1px; }
+                        .header p { margin: 5px 0 0; color: #666; font-size: 14px; }
+                        
+                        .section { margin-bottom: 30px; border: 1px solid #ddd; border-radius: 4px; padding: 20px; }
+                        .section-title { font-size: 14px; font-weight: bold; text-transform: uppercase; color: #666; margin-bottom: 15px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+                        
+                        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+                        .field { margin-bottom: 10px; }
+                        .label { font-weight: bold; font-size: 12px; color: #888; display: block; margin-bottom: 2px; }
+                        .value { font-size: 16px; }
+
+                        .sig-box { margin-top: 10px; border: 1px dashed #ccc; padding: 10px; text-align: center; height: 120px; display: flex; align-items: center; justify-content: center; background: #fafafa; }
+                        .sig-img { max-height: 100px; max-width: 100%; }
+
+                        .footer { margin-top: 50px; text-align: center; font-size: 10px; color: #999; border-top: 1px solid #eee; padding-top: 20px; }
+                        
+                        @media print {
+                            body { padding: 0; }
+                            .section { break-inside: avoid; }
+                        }
+                    </style>
+                </head>
+                <body>
+                    <div class="header">
+                        <h1>Chain of Custody Report</h1>
+                        <p>FirstTrack Pro • EMS Asset Tracking System</p>
+                    </div>
+
+                    <div class="section">
+                        <div class="section-title">Asset Identification</div>
+                        <div class="grid">
+                            <div class="field"><span class="label">ASSET TYPE</span><span class="value">${asset.type}</span></div>
+                            <div class="field"><span class="label">SERIAL NUMBER / TAG</span><span class="value">${asset.serial}</span></div>
+                            <div class="field"><span class="label">STATUS</span><span class="value" style="color: green; font-weight: bold;">RETURNED / CLOSED</span></div>
+                            <div class="field"><span class="label">RECORD ID</span><span class="value" style="font-family: monospace; font-size: 12px;">${asset.id}</span></div>
+                        </div>
+                    </div>
+
+                    <div class="section">
+                        <div class="section-title">Borrowing Event (Checkout)</div>
+                        <div class="grid">
+                            <div class="field"><span class="label">DATE & TIME</span><span class="value">${checkoutDate}</span></div>
+                            <div class="field"><span class="label">CALL / INCIDENT #</span><span class="value">${asset.callNumber}</span></div>
+                            <div class="field"><span class="label">FACILITY</span><span class="value">${asset.facility}</span></div>
+                            <div class="field"><span class="label">BORROWING CREW</span><span class="value">${asset.crew}</span></div>
+                            <div class="field"><span class="label">AUTHORIZED BY</span><span class="value">${asset.checkoutUser || 'N/A'}</span></div>
+                        </div>
+                    </div>
+
+                    <div class="section">
+                        <div class="section-title">Return Event (Hand-off)</div>
+                        <div class="grid">
+                            <div class="field"><span class="label">DATE & TIME</span><span class="value">${returnDate}</span></div>
+                            <div class="field"><span class="label">RETURNING CREW MEMBER</span><span class="value">${asset.returnCrew || 'N/A'}</span></div>
+                            <div class="field"><span class="label">AUTHORIZED RECEIVING AGENT</span><span class="value">${asset.returnUser || 'N/A'}</span></div>
+                        </div>
+                        
+                        <div class="grid" style="margin-top: 20px;">
+                            <div>
+                                <span class="label">SIGNATURE: RETURNING CREW</span>
+                                <div class="sig-box">${crewSig}</div>
+                            </div>
+                            <div>
+                                <span class="label">SIGNATURE: AUTHORIZED RECEIVING AGENT</span>
+                                <div class="sig-box">${receiverSig}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="footer">
+                        Generated by FirstTrack Pro on ${new Date().toLocaleString()}
+                    </div>
+                </body>
+                </html>
+            `;
+            
+            printWindow.document.write(html);
+            printWindow.document.close();
         }
 
         function showToast(msg) {
@@ -605,7 +763,6 @@
             }, 3000);
         }
 
-        // Initial render
         lucide.createIcons();
     </script>
 </body>
