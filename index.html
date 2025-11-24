@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EMS Asset Tracker</title>
+    <title>FirstTrack Pro</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Lucide Icons -->
@@ -52,6 +52,9 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-4">
+                        <div id="connection-status" class="flex items-center gap-1 text-xs text-yellow-300">
+                            <div class="w-2 h-2 bg-yellow-400 rounded-full animate-pulse"></div> Connecting...
+                        </div>
                     </div>
                 </div>
             </div>
@@ -71,15 +74,15 @@
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                     <div class="bg-white p-6 rounded-lg shadow border-l-4 border-blue-500">
                         <h3 class="text-gray-500 text-sm font-medium uppercase">Active Borrows</h3>
-                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-active">0</p>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-active">--</p>
                     </div>
                     <div class="bg-white p-6 rounded-lg shadow border-l-4 border-green-500">
                         <h3 class="text-gray-500 text-sm font-medium uppercase">Returned Today</h3>
-                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-returned">0</p>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-returned">--</p>
                     </div>
                     <div class="bg-white p-6 rounded-lg shadow border-l-4 border-purple-500">
                         <h3 class="text-gray-500 text-sm font-medium uppercase">Total Assets Tracked</h3>
-                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-total">0</p>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-total">--</p>
                     </div>
                 </div>
 
@@ -89,6 +92,7 @@
                 
                 <div id="active-assets-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     <!-- Populated by JS -->
+                    <div class="col-span-full text-center py-8 text-gray-500">Loading data...</div>
                 </div>
                 
                 <div id="empty-state" class="hidden text-center py-12 bg-white rounded-lg shadow-sm border border-dashed border-gray-300">
@@ -159,7 +163,7 @@
 
                         <div class="pt-4 flex gap-3">
                             <button type="button" onclick="nav('dashboard')" class="flex-1 bg-gray-100 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-200 transition">Cancel</button>
-                            <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition shadow-md">Confirm Borrow</button>
+                            <button type="submit" id="btn-submit-borrow" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition shadow-md">Confirm Borrow</button>
                         </div>
                     </form>
                 </div>
@@ -231,72 +235,130 @@
 
                 <div class="pt-2 flex gap-3">
                     <button onclick="closeReturnModal()" class="flex-1 bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-50">Cancel</button>
-                    <button onclick="processReturn()" class="flex-1 bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 shadow">Confirm Return</button>
+                    <button onclick="processReturn()" id="btn-submit-return" class="flex-1 bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 shadow">Confirm Return</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
-        // --- STATE MANAGEMENT ---
-        const APP_STATE = {
-            assets: [], // Array of asset objects
-            currentReturnId: null
+    <!-- FIREBASE SDK -->
+    <script type="module">
+        // Import via CDN for standalone HTML usage (no bundler required)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-analytics.js";
+        import { getFirestore, collection, addDoc, updateDoc, doc, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // ==========================================
+        // YOUR SPECIFIC FIREBASE CONFIG
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCgreHiAJfUAk26vYcpsAtnirDTX1pLN6g",
+            authDomain: "fpasset-c6a95.firebaseapp.com",
+            projectId: "fpasset-c6a95",
+            storageBucket: "fpasset-c6a95.firebasestorage.app",
+            messagingSenderId: "1064693595486",
+            appId: "1:1064693595486:web:b93f60258fc3385ca863cf",
+            measurementId: "G-0PSTNNVTWD"
         };
 
-        // --- INIT ---
-        document.addEventListener('DOMContentLoaded', () => {
-            lucide.createIcons();
-            loadData();
-            resizeCanvas();
-            updateDashboard(); // Load dashboard immediately
-            window.addEventListener('resize', resizeCanvas);
-        });
-
-        // --- NAVIGATION ---
-        function nav(viewName) {
-            // Hide all views
-            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+        // --- FIREBASE INIT ---
+        let db;
+        try {
+            // Initialize App
+            const app = initializeApp(firebaseConfig);
             
-            // Show selected view
+            // Initialize Analytics
+            const analytics = getAnalytics(app);
+
+            // Initialize Firestore Database
+            db = getFirestore(app);
+            
+            // Start listening for data
+            initRealtimeListener();
+
+        } catch(e) {
+            console.error("Firebase Init Error", e);
+            document.getElementById('connection-status').innerHTML = '<span class="text-red-400 font-bold">Init Error</span>';
+        }
+
+        // --- STATE & DATA ---
+        let localAssets = []; // Local mirror of DB data
+
+        function initRealtimeListener() {
+            const q = query(collection(db, "ems_assets"), orderBy("checkoutTime", "desc"));
+            
+            onSnapshot(q, (snapshot) => {
+                localAssets = [];
+                snapshot.forEach((doc) => {
+                    localAssets.push({ ...doc.data(), id: doc.id });
+                });
+                
+                updateDashboard();
+                renderAuditTable();
+                
+                document.getElementById('connection-status').innerHTML = '<div class="w-2 h-2 bg-green-400 rounded-full"></div> Live';
+            }, (error) => {
+                console.error("Data fetch error:", error);
+                
+                let errorMsg = "Offline";
+                if(error.code === 'permission-denied') {
+                    errorMsg = "Perms Denied (Check Rules)";
+                    alert("DATABASE RULES ERROR:\n\nYou are connected to Firebase, but permission was denied. \n\nFIX: Go to Firebase Console > Firestore Database > Rules and ensure they are set to allow read/write (Test Mode).");
+                }
+                
+                document.getElementById('connection-status').innerHTML = `<span class="text-red-400 font-bold text-xs">${errorMsg}</span>`;
+            });
+        }
+
+        // --- EXPOSE FUNCTIONS TO WINDOW ---
+        window.nav = function(viewName) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
             const target = document.getElementById(`view-${viewName}`);
             if (target) {
                 target.classList.remove('hidden');
-                
-                // Specific view logic
                 if (viewName === 'dashboard') updateDashboard();
                 if (viewName === 'audit') renderAuditTable();
             }
         }
 
-        // --- DATA PERSISTENCE ---
-        function loadData() {
-            const stored = localStorage.getItem('ems_assets');
-            if (stored) {
-                APP_STATE.assets = JSON.parse(stored);
+        window.toggleOtherFacility = function() {
+            const select = document.getElementById('input-facility');
+            const otherInput = document.getElementById('input-facility-other');
+            if (select.value === 'Other') {
+                otherInput.classList.remove('hidden');
+                otherInput.required = true;
+            } else {
+                otherInput.classList.add('hidden');
+                otherInput.required = false;
+                otherInput.value = '';
             }
         }
 
-        function saveData() {
-            localStorage.setItem('ems_assets', JSON.stringify(APP_STATE.assets));
-            updateDashboard();
+        window.toggleOtherType = function() {
+            const select = document.getElementById('input-type');
+            const otherInput = document.getElementById('input-type-other');
+            if (select.value === 'Other') {
+                otherInput.classList.remove('hidden');
+                otherInput.required = true;
+            } else {
+                otherInput.classList.add('hidden');
+                otherInput.required = false;
+                otherInput.value = '';
+            }
         }
 
-        // --- DASHBOARD LOGIC ---
+        // --- DASHBOARD ---
         function updateDashboard() {
-            const active = APP_STATE.assets.filter(a => a.status === 'active');
-            const returned = APP_STATE.assets.filter(a => a.status === 'returned');
+            const active = localAssets.filter(a => a.status === 'active');
+            const returned = localAssets.filter(a => a.status === 'returned');
             
-            // Update stats
             document.getElementById('stat-active').textContent = active.length;
-            document.getElementById('stat-total').textContent = APP_STATE.assets.length;
+            document.getElementById('stat-total').textContent = localAssets.length;
             
-            // Count returned today
             const today = new Date().toDateString();
-            const returnedToday = returned.filter(a => new Date(a.returnTime).toDateString() === today).length;
+            const returnedToday = returned.filter(a => a.returnTime && new Date(a.returnTime).toDateString() === today).length;
             document.getElementById('stat-returned').textContent = returnedToday;
 
-            // Render Active List
             const listContainer = document.getElementById('active-assets-list');
             listContainer.innerHTML = '';
 
@@ -328,93 +390,72 @@
             }
         }
 
-        // --- CHECKOUT LOGIC ---
-        function toggleOtherFacility() {
-            const select = document.getElementById('input-facility');
-            const otherInput = document.getElementById('input-facility-other');
-            if (select.value === 'Other') {
-                otherInput.classList.remove('hidden');
-                otherInput.required = true;
-            } else {
-                otherInput.classList.add('hidden');
-                otherInput.required = false;
-                otherInput.value = ''; // clear input if hidden
-            }
-        }
-
-        function toggleOtherType() {
-            const select = document.getElementById('input-type');
-            const otherInput = document.getElementById('input-type-other');
-            if (select.value === 'Other') {
-                otherInput.classList.remove('hidden');
-                otherInput.required = true;
-            } else {
-                otherInput.classList.add('hidden');
-                otherInput.required = false;
-                otherInput.value = ''; // clear input if hidden
-            }
-        }
-
-        document.getElementById('checkout-form').addEventListener('submit', (e) => {
+        // --- CHECKOUT SUBMISSION ---
+        document.getElementById('checkout-form').addEventListener('submit', async (e) => {
             e.preventDefault();
+            const btn = document.getElementById('btn-submit-borrow');
+            btn.disabled = true;
+            btn.textContent = "Processing...";
             
-            // Determine Facility Name
-            const facilitySelect = document.getElementById('input-facility').value;
-            const facilityOther = document.getElementById('input-facility-other').value;
-            const finalFacility = facilitySelect === 'Other' ? facilityOther : facilitySelect;
+            try {
+                const facilitySelect = document.getElementById('input-facility').value;
+                const facilityOther = document.getElementById('input-facility-other').value;
+                const finalFacility = facilitySelect === 'Other' ? facilityOther : facilitySelect;
 
-            // Determine Asset Type
-            const typeSelect = document.getElementById('input-type').value;
-            const typeOther = document.getElementById('input-type-other').value;
-            const finalType = typeSelect === 'Other' ? typeOther : typeSelect;
+                const typeSelect = document.getElementById('input-type').value;
+                const typeOther = document.getElementById('input-type-other').value;
+                const finalType = typeSelect === 'Other' ? typeOther : typeSelect;
 
-            // Process Serial Numbers (Split by line, trim whitespace, filter empty)
-            const serialsText = document.getElementById('input-serials').value;
-            const serials = serialsText.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0);
+                const serialsText = document.getElementById('input-serials').value;
+                const serials = serialsText.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0);
 
-            if (serials.length === 0) {
-                alert("Please enter at least one serial number.");
-                return;
+                if (serials.length === 0) {
+                    throw new Error("Please enter at least one serial number.");
+                }
+
+                const checkoutTime = new Date().toISOString();
+                const checkoutUser = document.getElementById('input-recorded-by').value || 'Anonymous';
+                const callNum = document.getElementById('input-call').value;
+                const crew = document.getElementById('input-crew').value;
+
+                // Add to Firestore loop
+                const promises = serials.map(serial => {
+                    return addDoc(collection(db, "ems_assets"), {
+                        callNumber: callNum,
+                        facility: finalFacility,
+                        crew: crew,
+                        type: finalType,
+                        serial: serial,
+                        checkoutTime: checkoutTime,
+                        checkoutUser: checkoutUser,
+                        status: 'active',
+                        returnTime: null,
+                        returnSignature: null,
+                        returnUser: null
+                    });
+                });
+
+                await Promise.all(promises);
+
+                e.target.reset();
+                window.toggleOtherFacility();
+                window.toggleOtherType();
+                showToast(`${serials.length} asset(s) uploaded successfully`);
+                window.nav('dashboard');
+
+            } catch (err) {
+                alert("Error saving: " + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Confirm Borrow";
             }
-
-            const checkoutTime = new Date().toISOString();
-            const checkoutUser = document.getElementById('input-recorded-by').value || 'Anonymous';
-            const callNum = document.getElementById('input-call').value;
-            const crew = document.getElementById('input-crew').value;
-
-            // Create an asset entry for each serial number
-            serials.forEach(serial => {
-                const newAsset = {
-                    id: crypto.randomUUID(),
-                    callNumber: callNum,
-                    facility: finalFacility,
-                    crew: crew,
-                    type: finalType,
-                    serial: serial,
-                    checkoutTime: checkoutTime,
-                    checkoutUser: checkoutUser,
-                    status: 'active',
-                    returnTime: null,
-                    returnSignature: null,
-                    returnUser: null
-                };
-                APP_STATE.assets.unshift(newAsset); // Add to top
-            });
-
-            saveData();
-            
-            // Reset and redirect
-            e.target.reset();
-            toggleOtherFacility(); 
-            toggleOtherType();
-            showToast(`${serials.length} asset(s) checked out successfully`);
-            nav('dashboard');
         });
 
-        // --- RETURN & SIGNATURE LOGIC ---
+        // --- RETURN & SIGNATURE ---
         const canvas = document.getElementById('signature-pad');
         const ctx = canvas.getContext('2d');
         let isDrawing = false;
+        let currentReturnId = null;
 
         function resizeCanvas() {
             const rect = canvas.getBoundingClientRect();
@@ -424,116 +465,95 @@
             ctx.lineCap = 'round';
             ctx.strokeStyle = '#000';
         }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
 
-        // Mouse Events
-        canvas.addEventListener('mousedown', (e) => { isDrawing = true; draw(e.offsetX, e.offsetY); });
-        canvas.addEventListener('mousemove', (e) => { if(isDrawing) draw(e.offsetX, e.offsetY); });
-        canvas.addEventListener('mouseup', () => { isDrawing = false; ctx.beginPath(); });
+        const startDraw = (x, y) => { isDrawing = true; ctx.moveTo(x, y); ctx.beginPath(); };
+        const draw = (x, y) => { if(isDrawing) { ctx.lineTo(x, y); ctx.stroke(); }};
+        const endDraw = () => { isDrawing = false; ctx.beginPath(); };
+
+        canvas.addEventListener('mousedown', (e) => startDraw(e.offsetX, e.offsetY));
+        canvas.addEventListener('mousemove', (e) => draw(e.offsetX, e.offsetY));
+        canvas.addEventListener('mouseup', endDraw);
         
-        // Touch Events
         canvas.addEventListener('touchstart', (e) => {
             e.preventDefault();
-            isDrawing = true;
-            const pos = getTouchPos(canvas, e);
-            draw(pos.x, pos.y);
+            const rect = canvas.getBoundingClientRect();
+            startDraw(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top);
         });
         canvas.addEventListener('touchmove', (e) => {
             e.preventDefault();
-            if(isDrawing) {
-                const pos = getTouchPos(canvas, e);
-                draw(pos.x, pos.y);
-            }
+            const rect = canvas.getBoundingClientRect();
+            draw(e.touches[0].clientX - rect.left, e.touches[0].clientY - rect.top);
         });
-        canvas.addEventListener('touchend', (e) => {
-            e.preventDefault();
-            isDrawing = false; 
-            ctx.beginPath(); 
-        });
+        canvas.addEventListener('touchend', (e) => { e.preventDefault(); endDraw(); });
 
-        function getTouchPos(canvasDom, touchEvent) {
-            var rect = canvasDom.getBoundingClientRect();
-            return {
-                x: touchEvent.touches[0].clientX - rect.left,
-                y: touchEvent.touches[0].clientY - rect.top
-            };
-        }
-
-        function draw(x, y) {
-            ctx.lineTo(x, y);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-        }
-
-        function clearSignature() {
+        window.clearSignature = function() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
-        function isCanvasBlank(canvas) {
-            const blank = document.createElement('canvas');
-            blank.width = canvas.width;
-            blank.height = canvas.height;
-            return canvas.toDataURL() === blank.toDataURL();
-        }
-
-        function openReturnModal(id) {
-            const asset = APP_STATE.assets.find(a => a.id === id);
+        window.openReturnModal = function(id) {
+            const asset = localAssets.find(a => a.id === id);
             if (!asset) return;
 
-            APP_STATE.currentReturnId = id;
+            currentReturnId = id;
             document.getElementById('modal-asset-name').textContent = asset.type;
             document.getElementById('modal-asset-serial').textContent = asset.serial;
             document.getElementById('modal-checkout-date').textContent = new Date(asset.checkoutTime).toLocaleString();
             
-            // Clear inputs
             document.getElementById('return-recorded-by').value = '';
-            clearSignature();
-            
+            window.clearSignature();
             document.getElementById('return-modal').classList.remove('hidden');
             setTimeout(resizeCanvas, 100);
         }
 
-        function closeReturnModal() {
+        window.closeReturnModal = function() {
             document.getElementById('return-modal').classList.add('hidden');
-            APP_STATE.currentReturnId = null;
+            currentReturnId = null;
         }
 
-        function processReturn() {
+        window.processReturn = async function() {
+            const btn = document.getElementById('btn-submit-return');
             const returnName = document.getElementById('return-recorded-by').value;
+            
+            if (!returnName.trim()) { alert("Please enter who is returning this item."); return; }
+            
+            const blank = document.createElement('canvas');
+            blank.width = canvas.width; blank.height = canvas.height;
+            if (canvas.toDataURL() === blank.toDataURL()) { alert("Signature required."); return; }
 
-            if (!returnName.trim()) {
-                alert("Please enter who is returning this item.");
-                return;
-            }
+            btn.disabled = true;
+            btn.textContent = "Saving...";
 
-            if (isCanvasBlank(canvas)) {
-                alert("Please provide a signature.");
-                return;
-            }
-
-            const assetIndex = APP_STATE.assets.findIndex(a => a.id === APP_STATE.currentReturnId);
-            if (assetIndex > -1) {
-                APP_STATE.assets[assetIndex].status = 'returned';
-                APP_STATE.assets[assetIndex].returnTime = new Date().toISOString();
-                APP_STATE.assets[assetIndex].returnSignature = canvas.toDataURL(); 
-                APP_STATE.assets[assetIndex].returnUser = returnName; 
+            try {
+                const assetRef = doc(db, "ems_assets", currentReturnId);
+                await updateDoc(assetRef, {
+                    status: 'returned',
+                    returnTime: new Date().toISOString(),
+                    returnUser: returnName,
+                    returnSignature: canvas.toDataURL()
+                });
                 
-                saveData();
-                closeReturnModal();
+                window.closeReturnModal();
                 showToast('Asset returned successfully');
+            } catch (err) {
+                alert("Error updating return: " + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Confirm Return";
             }
         }
 
-        // --- AUDIT LOG LOGIC ---
-        function renderAuditTable() {
-            const term = document.getElementById('audit-search').value.toLowerCase();
+        // --- AUDIT LOG ---
+        window.renderAuditTable = function() {
+            const term = (document.getElementById('audit-search').value || '').toLowerCase();
             const tbody = document.getElementById('audit-table-body');
             tbody.innerHTML = '';
 
-            const filtered = APP_STATE.assets.filter(a => 
-                a.serial.toLowerCase().includes(term) || 
-                a.callNumber.toLowerCase().includes(term) ||
-                a.crew.toLowerCase().includes(term)
+            const filtered = localAssets.filter(a => 
+                (a.serial || '').toLowerCase().includes(term) || 
+                (a.callNumber || '').toLowerCase().includes(term) ||
+                (a.crew || '').toLowerCase().includes(term)
             );
 
             filtered.forEach(asset => {
@@ -568,8 +588,8 @@
             });
         }
 
-        function viewSig(id) {
-            const asset = APP_STATE.assets.find(a => a.id === id);
+        window.viewSig = function(id) {
+            const asset = localAssets.find(a => a.id === id);
             if(asset && asset.returnSignature) {
                 const win = window.open("");
                 win.document.write(`<div style="text-align:center; padding:20px;"><h3>Signature for ${asset.serial}</h3><img src="${asset.returnSignature}" style="border:1px solid #ccc; max-width:100%;"/></div>`);
@@ -585,6 +605,8 @@
             }, 3000);
         }
 
+        // Initial render
+        lucide.createIcons();
     </script>
 </body>
 </html>
