@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EMS Asset Tracker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom styles for the signature canvas */
+        canvas {
+            touch-action: none; /* Prevent scrolling while signing */
+            cursor: crosshair;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- NOTIFICATION TOAST -->
+    <div id="toast" class="fixed top-4 right-4 z-50 transform transition-transform duration-300 translate-x-full">
+        <div id="toast-message" class="bg-blue-600 text-white px-6 py-3 rounded shadow-lg flex items-center gap-2">
+            <i data-lucide="info"></i>
+            <span>Message</span>
+        </div>
+    </div>
+
+    <!-- MAIN APP STRUCTURE -->
+    <div id="app-container" class="flex flex-col min-h-screen">
+        
+        <!-- NAVIGATION -->
+        <nav class="bg-blue-800 text-white shadow-lg">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center justify-between h-16">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="activity" class="text-red-400"></i>
+                        <span class="font-bold text-xl tracking-tight">FirstTrack Pro</span>
+                    </div>
+                    <div class="hidden md:block">
+                        <div class="flex items-baseline space-x-4">
+                            <button onclick="nav('dashboard')" class="hover:bg-blue-700 px-3 py-2 rounded-md text-sm font-medium">Dashboard</button>
+                            <button onclick="nav('checkout')" class="bg-blue-600 hover:bg-blue-500 px-3 py-2 rounded-md text-sm font-medium shadow-sm">+ New Borrow</button>
+                            <button onclick="nav('audit')" class="hover:bg-blue-700 px-3 py-2 rounded-md text-sm font-medium">Audit Logs</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-4">
+                    </div>
+                </div>
+            </div>
+            <!-- Mobile Menu -->
+            <div class="md:hidden bg-blue-900 flex justify-around py-2">
+                <button onclick="nav('dashboard')" class="text-xs flex flex-col items-center p-2 text-blue-200"><i data-lucide="layout-dashboard"></i>Dash</button>
+                <button onclick="nav('checkout')" class="text-xs flex flex-col items-center p-2 text-white font-bold"><i data-lucide="plus-circle"></i>Borrow</button>
+                <button onclick="nav('audit')" class="text-xs flex flex-col items-center p-2 text-blue-200"><i data-lucide="file-search"></i>Audit</button>
+            </div>
+        </nav>
+
+        <!-- CONTENT AREA -->
+        <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            
+            <!-- DASHBOARD VIEW -->
+            <div id="view-dashboard" class="view-section fade-in">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-lg shadow border-l-4 border-blue-500">
+                        <h3 class="text-gray-500 text-sm font-medium uppercase">Active Borrows</h3>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-active">0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow border-l-4 border-green-500">
+                        <h3 class="text-gray-500 text-sm font-medium uppercase">Returned Today</h3>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-returned">0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-lg shadow border-l-4 border-purple-500">
+                        <h3 class="text-gray-500 text-sm font-medium uppercase">Total Assets Tracked</h3>
+                        <p class="text-3xl font-bold text-gray-800 mt-2" id="stat-total">0</p>
+                    </div>
+                </div>
+
+                <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                    <i data-lucide="clipboard-list"></i> Outstanding Assets
+                </h2>
+                
+                <div id="active-assets-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <!-- Populated by JS -->
+                </div>
+                
+                <div id="empty-state" class="hidden text-center py-12 bg-white rounded-lg shadow-sm border border-dashed border-gray-300">
+                    <i data-lucide="check-circle" class="w-12 h-12 text-green-500 mx-auto mb-3"></i>
+                    <h3 class="text-lg font-medium text-gray-900">All Clear</h3>
+                    <p class="text-gray-500">No assets are currently borrowed.</p>
+                </div>
+            </div>
+
+            <!-- CHECKOUT VIEW -->
+            <div id="view-checkout" class="view-section hidden fade-in">
+                <div class="bg-white rounded-lg shadow-lg overflow-hidden max-w-2xl mx-auto">
+                    <div class="bg-gray-50 px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+                        <h2 class="text-lg font-bold text-gray-800">Borrow Asset(s)</h2>
+                        <span class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full">New Entry</span>
+                    </div>
+                    <form id="checkout-form" class="p-6 space-y-4">
+                        
+                        <!-- Recorded By Field -->
+                        <div class="bg-blue-50 p-4 rounded-md border border-blue-100 mb-4">
+                            <label class="block text-sm font-bold text-blue-800">Recorded By (Your Name/ID)</label>
+                            <input type="text" id="input-recorded-by" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="e.g. Dispatcher or Tech Name" required>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Call Number / Incident #</label>
+                                <input type="text" id="input-call" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="e.g. 23-44091" required>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Sending Facility</label>
+                                <select id="input-facility" onchange="toggleOtherFacility()" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" required>
+                                    <option value="">Select Facility...</option>
+                                    <option value="Lexington Medical Center">Lexington Medical Center</option>
+                                    <option value="MUSC Downtown">MUSC Downtown</option>
+                                    <option value="MUSC Northeast">MUSC Northeast</option>
+                                    <option value="MUSC Fairfield">MUSC Fairfield</option>
+                                    <option value="MUSC Kershaw">MUSC Kershaw</option>
+                                    <option value="Other">Other (Specify)</option>
+                                </select>
+                                <input type="text" id="input-facility-other" class="mt-2 hidden w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="Enter Facility Name">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Crew Member(s)</label>
+                            <input type="text" id="input-crew" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="e.g. Smith, Jones" required>
+                        </div>
+
+                        <div class="border-t border-gray-100 pt-4 mt-4">
+                            <h3 class="text-sm font-semibold text-gray-500 mb-3">Asset Details</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">Asset Type</label>
+                                    <select id="input-type" onchange="toggleOtherType()" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                                        <option value="IV Pump">IV Pump</option>
+                                        <option value="Other">Other (Specify)</option>
+                                    </select>
+                                    <input type="text" id="input-type-other" class="mt-2 hidden w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500" placeholder="Enter Asset Description">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">Serial Numbers / Asset Tags</label>
+                                    <p class="text-xs text-gray-500 mb-1">Scan or type one per line for multiple items.</p>
+                                    <textarea id="input-serials" rows="4" class="mt-1 block w-full rounded-md border-gray-300 border p-2 shadow-sm focus:border-blue-500 focus:ring-blue-500 font-mono text-sm" placeholder="Scan Barcode A&#10;Scan Barcode B&#10;Scan Barcode C" required></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 flex gap-3">
+                            <button type="button" onclick="nav('dashboard')" class="flex-1 bg-gray-100 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-200 transition">Cancel</button>
+                            <button type="submit" class="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition shadow-md">Confirm Borrow</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- AUDIT VIEW -->
+            <div id="view-audit" class="view-section hidden fade-in">
+                <div class="bg-white rounded-lg shadow overflow-hidden">
+                    <div class="px-6 py-4 border-b border-gray-200 flex flex-col md:flex-row justify-between md:items-center gap-4">
+                        <h2 class="text-lg font-bold text-gray-800">Audit Log</h2>
+                        <div class="relative">
+                            <input type="text" id="audit-search" onkeyup="renderAuditTable()" placeholder="Search logs..." class="pl-9 pr-4 py-2 border rounded-full text-sm w-full md:w-64 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-gray-400"></i>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-gray-200">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Asset</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Call / Facility</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Checkout</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Return</th>
+                                </tr>
+                            </thead>
+                            <tbody id="audit-table-body" class="bg-white divide-y divide-gray-200">
+                                <!-- Populated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- RETURN MODAL (Overlay) -->
+    <div id="return-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-lg fade-in">
+            <div class="bg-blue-800 text-white px-6 py-4 rounded-t-lg flex justify-between items-center">
+                <h3 class="font-bold text-lg">Return Asset</h3>
+                <button onclick="closeReturnModal()" class="hover:text-red-300"><i data-lucide="x"></i></button>
+            </div>
+            
+            <div class="p-6 space-y-4">
+                <div class="bg-gray-50 p-3 rounded border text-sm">
+                    <p><strong>Item:</strong> <span id="modal-asset-name"></span></p>
+                    <p><strong>Serial:</strong> <span id="modal-asset-serial"></span></p>
+                    <p><strong>Checkout Date:</strong> <span id="modal-checkout-date"></span></p>
+                </div>
+
+                <!-- Returner Name Field -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Returned By (Name)</label>
+                    <input type="text" id="return-recorded-by" class="mt-1 block w-full rounded border-gray-300 border p-2 shadow-sm outline-none focus:ring-1 focus:ring-blue-500" placeholder="e.g. Receiving Nurse / Crew" required>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Signature Required</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded bg-white relative">
+                        <canvas id="signature-pad" class="w-full h-48 block"></canvas>
+                        <div class="absolute bottom-2 right-2 text-xs text-gray-400 pointer-events-none">Sign Above</div>
+                    </div>
+                    <div class="flex justify-between mt-2">
+                        <button type="button" onclick="clearSignature()" class="text-sm text-red-600 hover:text-red-800 underline">Clear Signature</button>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex gap-3">
+                    <button onclick="closeReturnModal()" class="flex-1 bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-md hover:bg-gray-50">Cancel</button>
+                    <button onclick="processReturn()" class="flex-1 bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 shadow">Confirm Return</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- STATE MANAGEMENT ---
+        const APP_STATE = {
+            assets: [], // Array of asset objects
+            currentReturnId: null
+        };
+
+        // --- INIT ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            loadData();
+            resizeCanvas();
+            updateDashboard(); // Load dashboard immediately
+            window.addEventListener('resize', resizeCanvas);
+        });
+
+        // --- NAVIGATION ---
+        function nav(viewName) {
+            // Hide all views
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+            
+            // Show selected view
+            const target = document.getElementById(`view-${viewName}`);
+            if (target) {
+                target.classList.remove('hidden');
+                
+                // Specific view logic
+                if (viewName === 'dashboard') updateDashboard();
+                if (viewName === 'audit') renderAuditTable();
+            }
+        }
+
+        // --- DATA PERSISTENCE ---
+        function loadData() {
+            const stored = localStorage.getItem('ems_assets');
+            if (stored) {
+                APP_STATE.assets = JSON.parse(stored);
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem('ems_assets', JSON.stringify(APP_STATE.assets));
+            updateDashboard();
+        }
+
+        // --- DASHBOARD LOGIC ---
+        function updateDashboard() {
+            const active = APP_STATE.assets.filter(a => a.status === 'active');
+            const returned = APP_STATE.assets.filter(a => a.status === 'returned');
+            
+            // Update stats
+            document.getElementById('stat-active').textContent = active.length;
+            document.getElementById('stat-total').textContent = APP_STATE.assets.length;
+            
+            // Count returned today
+            const today = new Date().toDateString();
+            const returnedToday = returned.filter(a => new Date(a.returnTime).toDateString() === today).length;
+            document.getElementById('stat-returned').textContent = returnedToday;
+
+            // Render Active List
+            const listContainer = document.getElementById('active-assets-list');
+            listContainer.innerHTML = '';
+
+            if (active.length === 0) {
+                document.getElementById('empty-state').classList.remove('hidden');
+            } else {
+                document.getElementById('empty-state').classList.add('hidden');
+                active.forEach(asset => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-white border rounded-lg shadow-sm hover:shadow-md transition p-5 flex flex-col justify-between';
+                    card.innerHTML = `
+                        <div>
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="bg-blue-100 text-blue-800 text-xs font-semibold px-2.5 py-0.5 rounded">${asset.type}</span>
+                                <span class="text-gray-400 text-xs">${new Date(asset.checkoutTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                            </div>
+                            <h4 class="text-lg font-bold text-gray-800">${asset.serial}</h4>
+                            <p class="text-sm text-gray-600 mb-1"><span class="font-semibold">Call:</span> ${asset.callNumber}</p>
+                            <p class="text-sm text-gray-600 mb-1"><span class="font-semibold">Loc:</span> ${asset.facility}</p>
+                            <p class="text-sm text-gray-500 mb-4 truncate"><i data-lucide="users" class="w-3 h-3 inline"></i> ${asset.crew}</p>
+                        </div>
+                        <button onclick="openReturnModal('${asset.id}')" class="w-full mt-2 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 font-medium py-2 rounded flex items-center justify-center gap-2 transition">
+                            <span>Return Asset</span>
+                        </button>
+                    `;
+                    listContainer.appendChild(card);
+                });
+                lucide.createIcons();
+            }
+        }
+
+        // --- CHECKOUT LOGIC ---
+        function toggleOtherFacility() {
+            const select = document.getElementById('input-facility');
+            const otherInput = document.getElementById('input-facility-other');
+            if (select.value === 'Other') {
+                otherInput.classList.remove('hidden');
+                otherInput.required = true;
+            } else {
+                otherInput.classList.add('hidden');
+                otherInput.required = false;
+                otherInput.value = ''; // clear input if hidden
+            }
+        }
+
+        function toggleOtherType() {
+            const select = document.getElementById('input-type');
+            const otherInput = document.getElementById('input-type-other');
+            if (select.value === 'Other') {
+                otherInput.classList.remove('hidden');
+                otherInput.required = true;
+            } else {
+                otherInput.classList.add('hidden');
+                otherInput.required = false;
+                otherInput.value = ''; // clear input if hidden
+            }
+        }
+
+        document.getElementById('checkout-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            // Determine Facility Name
+            const facilitySelect = document.getElementById('input-facility').value;
+            const facilityOther = document.getElementById('input-facility-other').value;
+            const finalFacility = facilitySelect === 'Other' ? facilityOther : facilitySelect;
+
+            // Determine Asset Type
+            const typeSelect = document.getElementById('input-type').value;
+            const typeOther = document.getElementById('input-type-other').value;
+            const finalType = typeSelect === 'Other' ? typeOther : typeSelect;
+
+            // Process Serial Numbers (Split by line, trim whitespace, filter empty)
+            const serialsText = document.getElementById('input-serials').value;
+            const serials = serialsText.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0);
+
+            if (serials.length === 0) {
+                alert("Please enter at least one serial number.");
+                return;
+            }
+
+            const checkoutTime = new Date().toISOString();
+            const checkoutUser = document.getElementById('input-recorded-by').value || 'Anonymous';
+            const callNum = document.getElementById('input-call').value;
+            const crew = document.getElementById('input-crew').value;
+
+            // Create an asset entry for each serial number
+            serials.forEach(serial => {
+                const newAsset = {
+                    id: crypto.randomUUID(),
+                    callNumber: callNum,
+                    facility: finalFacility,
+                    crew: crew,
+                    type: finalType,
+                    serial: serial,
+                    checkoutTime: checkoutTime,
+                    checkoutUser: checkoutUser,
+                    status: 'active',
+                    returnTime: null,
+                    returnSignature: null,
+                    returnUser: null
+                };
+                APP_STATE.assets.unshift(newAsset); // Add to top
+            });
+
+            saveData();
+            
+            // Reset and redirect
+            e.target.reset();
+            toggleOtherFacility(); 
+            toggleOtherType();
+            showToast(`${serials.length} asset(s) checked out successfully`);
+            nav('dashboard');
+        });
+
+        // --- RETURN & SIGNATURE LOGIC ---
+        const canvas = document.getElementById('signature-pad');
+        const ctx = canvas.getContext('2d');
+        let isDrawing = false;
+
+        function resizeCanvas() {
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            ctx.lineWidth = 2;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = '#000';
+        }
+
+        // Mouse Events
+        canvas.addEventListener('mousedown', (e) => { isDrawing = true; draw(e.offsetX, e.offsetY); });
+        canvas.addEventListener('mousemove', (e) => { if(isDrawing) draw(e.offsetX, e.offsetY); });
+        canvas.addEventListener('mouseup', () => { isDrawing = false; ctx.beginPath(); });
+        
+        // Touch Events
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            isDrawing = true;
+            const pos = getTouchPos(canvas, e);
+            draw(pos.x, pos.y);
+        });
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            if(isDrawing) {
+                const pos = getTouchPos(canvas, e);
+                draw(pos.x, pos.y);
+            }
+        });
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            isDrawing = false; 
+            ctx.beginPath(); 
+        });
+
+        function getTouchPos(canvasDom, touchEvent) {
+            var rect = canvasDom.getBoundingClientRect();
+            return {
+                x: touchEvent.touches[0].clientX - rect.left,
+                y: touchEvent.touches[0].clientY - rect.top
+            };
+        }
+
+        function draw(x, y) {
+            ctx.lineTo(x, y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+        }
+
+        function clearSignature() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        function isCanvasBlank(canvas) {
+            const blank = document.createElement('canvas');
+            blank.width = canvas.width;
+            blank.height = canvas.height;
+            return canvas.toDataURL() === blank.toDataURL();
+        }
+
+        function openReturnModal(id) {
+            const asset = APP_STATE.assets.find(a => a.id === id);
+            if (!asset) return;
+
+            APP_STATE.currentReturnId = id;
+            document.getElementById('modal-asset-name').textContent = asset.type;
+            document.getElementById('modal-asset-serial').textContent = asset.serial;
+            document.getElementById('modal-checkout-date').textContent = new Date(asset.checkoutTime).toLocaleString();
+            
+            // Clear inputs
+            document.getElementById('return-recorded-by').value = '';
+            clearSignature();
+            
+            document.getElementById('return-modal').classList.remove('hidden');
+            setTimeout(resizeCanvas, 100);
+        }
+
+        function closeReturnModal() {
+            document.getElementById('return-modal').classList.add('hidden');
+            APP_STATE.currentReturnId = null;
+        }
+
+        function processReturn() {
+            const returnName = document.getElementById('return-recorded-by').value;
+
+            if (!returnName.trim()) {
+                alert("Please enter who is returning this item.");
+                return;
+            }
+
+            if (isCanvasBlank(canvas)) {
+                alert("Please provide a signature.");
+                return;
+            }
+
+            const assetIndex = APP_STATE.assets.findIndex(a => a.id === APP_STATE.currentReturnId);
+            if (assetIndex > -1) {
+                APP_STATE.assets[assetIndex].status = 'returned';
+                APP_STATE.assets[assetIndex].returnTime = new Date().toISOString();
+                APP_STATE.assets[assetIndex].returnSignature = canvas.toDataURL(); 
+                APP_STATE.assets[assetIndex].returnUser = returnName; 
+                
+                saveData();
+                closeReturnModal();
+                showToast('Asset returned successfully');
+            }
+        }
+
+        // --- AUDIT LOG LOGIC ---
+        function renderAuditTable() {
+            const term = document.getElementById('audit-search').value.toLowerCase();
+            const tbody = document.getElementById('audit-table-body');
+            tbody.innerHTML = '';
+
+            const filtered = APP_STATE.assets.filter(a => 
+                a.serial.toLowerCase().includes(term) || 
+                a.callNumber.toLowerCase().includes(term) ||
+                a.crew.toLowerCase().includes(term)
+            );
+
+            filtered.forEach(asset => {
+                const tr = document.createElement('tr');
+                const isReturned = asset.status === 'returned';
+                
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${isReturned ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}">
+                            ${isReturned ? 'Returned' : 'Active'}
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900">${asset.type}</div>
+                        <div class="text-sm text-gray-500">${asset.serial}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm text-gray-900">${asset.callNumber}</div>
+                        <div class="text-sm text-gray-500">${asset.facility}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        ${new Date(asset.checkoutTime).toLocaleDateString()}<br>
+                        <span class="text-xs">Logged by: ${asset.checkoutUser || 'Unknown'}</span>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        ${isReturned ? new Date(asset.returnTime).toLocaleDateString() : '-'}
+                        ${isReturned ? '<br><span class="text-xs block">Ret: '+ (asset.returnUser || 'Unknown') +'</span>' : ''}
+                        ${isReturned ? '<span class="text-xs text-blue-600 cursor-pointer hover:underline" onclick="viewSig(\''+asset.id+'\')">View Sig</span>' : ''}
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function viewSig(id) {
+            const asset = APP_STATE.assets.find(a => a.id === id);
+            if(asset && asset.returnSignature) {
+                const win = window.open("");
+                win.document.write(`<div style="text-align:center; padding:20px;"><h3>Signature for ${asset.serial}</h3><img src="${asset.returnSignature}" style="border:1px solid #ccc; max-width:100%;"/></div>`);
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.querySelector('#toast span').innerText = msg;
+            toast.classList.remove('translate-x-full');
+            setTimeout(() => {
+                toast.classList.add('translate-x-full');
+            }, 3000);
+        }
+
+    </script>
+</body>
+</html>
